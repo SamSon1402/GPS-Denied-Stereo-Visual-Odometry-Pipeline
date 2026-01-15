@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Harmattan AI - GPS-Denied Stereo VIO Pipeline</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #00ff88;
+            --primary-dim: #00cc6a;
+            --secondary: #ff6b35;
+            --warning: #ffcc00;
+            --danger: #ff3366;
+            --tactical-blue: #00b4d8;
+            --bg-primary: #0a0d0f;
+            --bg-secondary: #0f1419;
+            --bg-tertiary: #151c24;
+            --bg-card: #1a232d;
+            --border: #2a3a4a;
+            --border-glow: #00ff8833;
+            --text-primary: #e8f0f2;
+            --text-secondary: #8a9bab;
+            --text-muted: #5a6a7a;
+            --grid-color: #1a2a3a;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Tactical Grid Background */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background: 
+                linear-gradient(90deg, var(--grid-color) 1px, transparent 1px),
+                linear-gradient(var(--grid-color) 1px, transparent 1px);
+            background-size: 50px 50px;
+            opacity: 0.3;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .header {
+            background: linear-gradient(180deg, var(--bg-secondary) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 2rem;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .header-content {
+            max-width: 1800px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .logo-icon {
+            width: 52px;
+            height: 52px;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--tactical-blue) 100%);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            position: relative;
+            clip-path: polygon(10% 0%, 100% 0%, 100% 90%, 90% 100%, 0% 100%, 0% 10%);
+        }
+
+        .logo-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.6rem;
+            font-weight: 700;
+            background: linear-gradient(90deg, var(--primary) 0%, var(--tactical-blue) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 2px;
+        }
+
+        .logo-subtitle {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 3px;
+        }
+
+        .status-indicators {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .status-badge {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 0.5rem 1rem;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+            clip-path: polygon(8px 0%, 100% 0%, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0% 100%, 0% 8px);
+        }
+
+        .status-badge.active {
+            border-color: var(--primary);
+            color: var(--primary);
+            box-shadow: 0 0 20px var(--border-glow);
+        }
+
+        .status-badge.active::before {
+            content: '●';
+            margin-right: 6px;
+            animation: blink 1.5s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        .main {
+            max-width: 1800px;
+            margin: 0 auto;
+            padding: 2rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        .hero {
+            text-align: center;
+            margin-bottom: 2rem;
+            padding: 2rem 0;
+        }
+
+        .hero h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2.8rem;
+            font-weight: 800;
+            margin-bottom: 0.75rem;
+            background: linear-gradient(90deg, var(--primary), var(--tactical-blue), var(--primary));
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shimmer 3s linear infinite;
+            letter-spacing: 3px;
+        }
+
+        @keyframes shimmer {
+            to { background-position: 200% center; }
+        }
+
+        .hero p {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+            font-weight: 500;
+            letter-spacing: 1px;
+        }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 1.5rem;
+        }
+
+        @media (max-width: 1400px) {
+            .workspace { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            overflow: hidden;
+            position: relative;
+            clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+        }
+
+        .card-header {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--bg-tertiary);
+        }
+
+        .card-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            text-transform: uppercase;
+        }
+
+        .card-body { padding: 1.5rem; }
+
+        /* 3D Visualization Canvas */
+        .visualization-container {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            height: 450px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .viz-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .viz-overlay {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            right: 1rem;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        .viz-stat {
+            background: rgba(10, 13, 15, 0.9);
+            border: 1px solid var(--border);
+            padding: 0.5rem 1rem;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.75rem;
+        }
+
+        .viz-stat-label { color: var(--text-muted); }
+        .viz-stat-value { color: var(--primary); font-weight: bold; }
+
+        /* Stereo View */
+        .stereo-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-top: 1.5rem;
+        }
+
+        .camera-view {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            aspect-ratio: 4/3;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .camera-label {
+            position: absolute;
+            top: 0.5rem;
+            left: 0.5rem;
+            background: rgba(10, 13, 15, 0.9);
+            border: 1px solid var(--primary);
+            padding: 0.25rem 0.75rem;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--primary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .camera-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .feature-points {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .feature-point {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            border: 2px solid var(--primary);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            animation: featurePulse 2s infinite;
+        }
+
+        .feature-point.matched {
+            border-color: var(--secondary);
+            background: rgba(255, 107, 53, 0.3);
+        }
+
+        @keyframes featurePulse {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+            50% { transform: translate(-50%, -50%) scale(1.3); opacity: 0.7; }
+        }
+
+        /* Controls */
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.75rem;
+            margin-top: 1.5rem;
+        }
+
+        .control-btn {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            padding: 1rem;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            clip-path: polygon(8px 0%, 100% 0%, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0% 100%, 0% 8px);
+        }
+
+        .control-btn:hover {
+            background: var(--bg-card);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .control-btn.active {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--tactical-blue) 100%);
+            color: var(--bg-primary);
+            border-color: var(--primary);
+        }
+
+        .btn-primary {
+            grid-column: span 3;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--tactical-blue) 100%);
+            color: var(--bg-primary);
+            font-weight: 700;
+            padding: 1.25rem;
+            margin-top: 0.5rem;
+        }
+
+        .btn-primary:hover {
+            box-shadow: 0 0 30px var(--border-glow);
+            transform: translateY(-2px);
+        }
+
+        /* Sidebar */
+        .sidebar { display: flex; flex-direction: column; gap: 1rem; }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.75rem;
+        }
+
+        .metric-card {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            padding: 1rem;
+            text-align: center;
+        }
+
+        .metric-label {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 0.5rem;
+        }
+
+        .metric-value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .metric-unit {
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+            margin-left: 0.25rem;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.85rem;
+        }
+
+        .stat-label { color: var(--text-muted); }
+        .stat-value { 
+            font-family: 'Share Tech Mono', monospace; 
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        /* Pose Display */
+        .pose-display {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            padding: 1rem;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.75rem;
+        }
+
+        .pose-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.4rem 0;
+        }
+
+        .pose-axis { color: var(--text-muted); }
+        .pose-value { color: var(--primary); }
+
+        /* Processing Overlay */
+        .processing-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 13, 15, 0.95);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .processing-overlay.active { display: flex; }
+
+        .processing-ring {
+            width: 100px;
+            height: 100px;
+            border: 3px solid var(--border);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 1.5rem;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .processing-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1rem;
+            letter-spacing: 2px;
+            margin-bottom: 0.5rem;
+        }
+
+        .processing-stage {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* Trajectory Trail */
+        .trajectory-info {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+        }
+
+        .trajectory-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--primary);
+            margin-bottom: 0.75rem;
+            letter-spacing: 1px;
+        }
+
+        .trajectory-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.5rem;
+        }
+
+        .traj-stat {
+            text-align: center;
+            padding: 0.5rem;
+            background: var(--bg-tertiary);
+        }
+
+        .traj-stat-label {
+            font-size: 0.6rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .traj-stat-value {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.9rem;
+            color: var(--tactical-blue);
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: var(--bg-card);
+            border: 1px solid var(--primary);
+            padding: 1rem 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s;
+            z-index: 1000;
+            clip-path: polygon(10px 0%, 100% 0%, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0% 100%, 0% 10px);
+        }
+
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast-icon { font-size: 1.5rem; }
+        .toast-title { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.85rem; 
+            letter-spacing: 1px;
+        }
+        .toast-message { 
+            font-size: 0.75rem; 
+            color: var(--text-muted); 
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <div class="logo">
+                <div class="logo-icon">🛸</div>
+                <div>
+                    <div class="logo-text">HARMATTAN AI</div>
+                    <div class="logo-subtitle">Stereo VIO Pipeline // GPS-Denied Navigation</div>
+                </div>
+            </div>
+            <div class="status-indicators">
+                <span class="status-badge active">SYSTEM ONLINE</span>
+                <span class="status-badge">IMU READY</span>
+                <span class="status-badge">STEREO CALIBRATED</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="hero">
+            <h1>🎯 GPS-DENIED VISUAL ODOMETRY</h1>
+            <p>Real-time stereo VIO for autonomous drone navigation in GPS-denied environments</p>
+        </div>
+
+        <div class="workspace">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">📡 3D Trajectory Visualization</h3>
+                    <span style="font-family: 'Share Tech Mono'; font-size: 0.7rem; color: var(--text-muted);">FRAME: <span id="frameCount">0</span></span>
+                </div>
+                <div class="card-body">
+                    <div class="visualization-container">
+                        <canvas id="vizCanvas" class="viz-canvas"></canvas>
+                        <div class="viz-overlay">
+                            <div class="viz-stat">
+                                <span class="viz-stat-label">DRIFT: </span>
+                                <span class="viz-stat-value" id="driftValue">0.00m</span>
+                            </div>
+                            <div class="viz-stat">
+                                <span class="viz-stat-label">VELOCITY: </span>
+                                <span class="viz-stat-value" id="velocityValue">0.0 m/s</span>
+                            </div>
+                            <div class="viz-stat">
+                                <span class="viz-stat-label">ALTITUDE: </span>
+                                <span class="viz-stat-value" id="altitudeValue">0.0m</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="stereo-container">
+                        <div class="camera-view">
+                            <div class="camera-label">◀ LEFT CAM</div>
+                            <canvas id="leftCam" class="camera-canvas"></canvas>
+                            <div class="feature-points" id="leftFeatures"></div>
+                        </div>
+                        <div class="camera-view">
+                            <div class="camera-label">RIGHT CAM ▶</div>
+                            <canvas id="rightCam" class="camera-canvas"></canvas>
+                            <div class="feature-points" id="rightFeatures"></div>
+                        </div>
+                    </div>
+
+                    <div class="controls-grid">
+                        <button class="control-btn" onclick="setEnvironment('urban')">🏙️ Urban Canyon</button>
+                        <button class="control-btn" onclick="setEnvironment('indoor')">🏢 Indoor</button>
+                        <button class="control-btn" onclick="setEnvironment('tunnel')">🚇 Tunnel</button>
+                        <button class="control-btn" onclick="toggleIMU()">📊 IMU Fusion</button>
+                        <button class="control-btn" onclick="toggleLoopClosure()">🔄 Loop Closure</button>
+                        <button class="control-btn" onclick="toggleMapping()">🗺️ 3D Mapping</button>
+                        <button class="control-btn btn-primary" id="startBtn" onclick="startVIO()">
+                            ▶ INITIALIZE VIO PIPELINE
+                        </button>
+                    </div>
+
+                    <div class="trajectory-info">
+                        <div class="trajectory-title">📍 TRAJECTORY STATISTICS</div>
+                        <div class="trajectory-stats">
+                            <div class="traj-stat">
+                                <div class="traj-stat-label">Distance</div>
+                                <div class="traj-stat-value" id="totalDistance">0.00m</div>
+                            </div>
+                            <div class="traj-stat">
+                                <div class="traj-stat-label">Duration</div>
+                                <div class="traj-stat-value" id="flightDuration">00:00</div>
+                            </div>
+                            <div class="traj-stat">
+                                <div class="traj-stat-label">Keyframes</div>
+                                <div class="traj-stat-value" id="keyframeCount">0</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sidebar">
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">📊 VIO Metrics</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="metrics-grid">
+                            <div class="metric-card">
+                                <div class="metric-label">Features Tracked</div>
+                                <div class="metric-value" id="featureCount">0</div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-label">Stereo Matches</div>
+                                <div class="metric-value" id="matchCount">0</div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-label">Processing</div>
+                                <div class="metric-value" id="procTime">0<span class="metric-unit">ms</span></div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-label">Frame Rate</div>
+                                <div class="metric-value" id="frameRate">0<span class="metric-unit">Hz</span></div>
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 1.5rem;">
+                            <div class="stat-row">
+                                <span class="stat-label">Feature Detector</span>
+                                <span class="stat-value">ORB-SLAM3</span>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">Stereo Baseline</span>
+                                <span class="stat-value">12.0 cm</span>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">IMU Rate</span>
+                                <span class="stat-value">200 Hz</span>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">Camera Resolution</span>
+                                <span class="stat-value">640×480</span>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">Pose Accuracy</span>
+                                <span class="stat-value" id="poseAccuracy">—</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">🎯 Current Pose</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="pose-display">
+                            <div class="pose-row">
+                                <span class="pose-axis">Position X:</span>
+                                <span class="pose-value" id="posX">0.000 m</span>
+                            </div>
+                            <div class="pose-row">
+                                <span class="pose-axis">Position Y:</span>
+                                <span class="pose-value" id="posY">0.000 m</span>
+                            </div>
+                            <div class="pose-row">
+                                <span class="pose-axis">Position Z:</span>
+                                <span class="pose-value" id="posZ">0.000 m</span>
+                            </div>
+                            <div class="pose-row" style="border-top: 1px solid var(--border); margin-top: 0.5rem; padding-top: 0.75rem;">
+                                <span class="pose-axis">Roll:</span>
+                                <span class="pose-value" id="roll">0.00°</span>
+                            </div>
+                            <div class="pose-row">
+                                <span class="pose-axis">Pitch:</span>
+                                <span class="pose-value" id="pitch">0.00°</span>
+                            </div>
+                            <div class="pose-row">
+                                <span class="pose-axis">Yaw:</span>
+                                <span class="pose-value" id="yaw">0.00°</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">⚡ System Status</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="stat-row">
+                            <span class="stat-label">GPS Signal</span>
+                            <span class="stat-value" style="color: var(--danger);">DENIED</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">VIO Status</span>
+                            <span class="stat-value" id="vioStatus" style="color: var(--text-muted);">STANDBY</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Loop Closures</span>
+                            <span class="stat-value" id="loopClosures">0</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Map Points</span>
+                            <span class="stat-value" id="mapPoints">0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="processing-overlay" id="processingOverlay">
+        <div class="processing-ring"></div>
+        <div class="processing-text">INITIALIZING VIO PIPELINE</div>
+        <div class="processing-stage" id="processingStage">Loading stereo calibration...</div>
+    </div>
+
+    <div class="toast" id="toast">
+        <span class="toast-icon">✅</span>
+        <div>
+            <div class="toast-title" id="toastTitle">System Ready</div>
+            <div class="toast-message" id="toastMessage">VIO pipeline initialized</div>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let isRunning = false;
+        let animationId = null;
+        let frameNumber = 0;
+        let trajectory = [];
+        let startTime = null;
+        let environment = 'urban';
+        let imuEnabled = true;
+        let loopClosureEnabled = true;
+        let mappingEnabled = true;
+
+        // 3D Visualization
+        const vizCanvas = document.getElementById('vizCanvas');
+        const vizCtx = vizCanvas.getContext('2d');
+        const leftCanvas = document.getElementById('leftCam');
+        const leftCtx = leftCanvas.getContext('2d');
+        const rightCanvas = document.getElementById('rightCam');
+        const rightCtx = rightCanvas.getContext('2d');
+
+        function resizeCanvases() {
+            vizCanvas.width = vizCanvas.offsetWidth;
+            vizCanvas.height = vizCanvas.offsetHeight;
+            leftCanvas.width = leftCanvas.offsetWidth;
+            leftCanvas.height = leftCanvas.offsetHeight;
+            rightCanvas.width = rightCanvas.offsetWidth;
+            rightCanvas.height = rightCanvas.offsetHeight;
+        }
+
+        window.addEventListener('resize', resizeCanvases);
+        resizeCanvases();
+
+        // Draw 3D trajectory visualization
+        function drawVisualization() {
+            const w = vizCanvas.width;
+            const h = vizCanvas.height;
+            
+            // Clear with grid
+            vizCtx.fillStyle = '#0a0d0f';
+            vizCtx.fillRect(0, 0, w, h);
+            
+            // Draw grid
+            vizCtx.strokeStyle = '#1a2a3a';
+            vizCtx.lineWidth = 1;
+            for (let x = 0; x < w; x += 40) {
+                vizCtx.beginPath();
+                vizCtx.moveTo(x, 0);
+                vizCtx.lineTo(x, h);
+                vizCtx.stroke();
+            }
+            for (let y = 0; y < h; y += 40) {
+                vizCtx.beginPath();
+                vizCtx.moveTo(0, y);
+                vizCtx.lineTo(w, y);
+                vizCtx.stroke();
+            }
+
+            // Draw origin axes
+            const cx = w / 2;
+            const cy = h / 2;
+            
+            vizCtx.strokeStyle = '#ff3366';
+            vizCtx.lineWidth = 2;
+            vizCtx.beginPath();
+            vizCtx.moveTo(cx, cy);
+            vizCtx.lineTo(cx + 60, cy);
+            vizCtx.stroke();
+            
+            vizCtx.strokeStyle = '#00ff88';
+            vizCtx.beginPath();
+            vizCtx.moveTo(cx, cy);
+            vizCtx.lineTo(cx, cy - 60);
+            vizCtx.stroke();
+
+            // Draw trajectory
+            if (trajectory.length > 1) {
+                vizCtx.strokeStyle = '#00b4d8';
+                vizCtx.lineWidth = 2;
+                vizCtx.beginPath();
+                
+                for (let i = 0; i < trajectory.length; i++) {
+                    const p = trajectory[i];
+                    const sx = cx + p.x * 3;
+                    const sy = cy - p.z * 3;
+                    
+                    if (i === 0) vizCtx.moveTo(sx, sy);
+                    else vizCtx.lineTo(sx, sy);
+                }
+                vizCtx.stroke();
+
+                // Draw current position
+                const last = trajectory[trajectory.length - 1];
+                const lx = cx + last.x * 3;
+                const ly = cy - last.z * 3;
+                
+                // Drone icon
+                vizCtx.fillStyle = '#00ff88';
+                vizCtx.beginPath();
+                vizCtx.arc(lx, ly, 8, 0, Math.PI * 2);
+                vizCtx.fill();
+                
+                // Direction indicator
+                const angle = last.yaw * Math.PI / 180;
+                vizCtx.strokeStyle = '#00ff88';
+                vizCtx.lineWidth = 3;
+                vizCtx.beginPath();
+                vizCtx.moveTo(lx, ly);
+                vizCtx.lineTo(lx + Math.cos(angle) * 20, ly - Math.sin(angle) * 20);
+                vizCtx.stroke();
+
+                // Draw map points
+                if (mappingEnabled) {
+                    vizCtx.fillStyle = 'rgba(0, 180, 216, 0.5)';
+                    for (let i = 0; i < Math.min(trajectory.length * 2, 100); i++) {
+                        const mp = {
+                            x: cx + (Math.random() - 0.5) * 300,
+                            y: cy + (Math.random() - 0.5) * 300
+                        };
+                        vizCtx.beginPath();
+                        vizCtx.arc(mp.x, mp.y, 2, 0, Math.PI * 2);
+                        vizCtx.fill();
+                    }
+                }
+            }
+
+            // Draw compass
+            vizCtx.strokeStyle = '#2a3a4a';
+            vizCtx.lineWidth = 2;
+            vizCtx.beginPath();
+            vizCtx.arc(w - 50, 50, 35, 0, Math.PI * 2);
+            vizCtx.stroke();
+            
+            vizCtx.fillStyle = '#00ff88';
+            vizCtx.font = '12px Share Tech Mono';
+            vizCtx.textAlign = 'center';
+            vizCtx.fillText('N', w - 50, 25);
+        }
+
+        // Draw camera feed simulation
+        function drawCameraFeed(ctx, isLeft) {
+            const w = ctx.canvas.width;
+            const h = ctx.canvas.height;
+            
+            // Background
+            ctx.fillStyle = '#0a0d0f';
+            ctx.fillRect(0, 0, w, h);
+            
+            // Simulated scene based on environment
+            if (environment === 'urban') {
+                // Buildings
+                ctx.fillStyle = '#1a2a3a';
+                for (let i = 0; i < 5; i++) {
+                    const bw = 30 + Math.random() * 50;
+                    const bh = 100 + Math.random() * 150;
+                    const bx = (isLeft ? 20 : 30) + i * (w / 5);
+                    ctx.fillRect(bx, h - bh, bw, bh);
+                }
+                // Ground
+                ctx.fillStyle = '#151c24';
+                ctx.fillRect(0, h - 30, w, 30);
+            } else if (environment === 'indoor') {
+                // Walls
+                ctx.strokeStyle = '#2a3a4a';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(20, 20, w - 40, h - 40);
+                // Floor pattern
+                ctx.strokeStyle = '#1a2a3a';
+                for (let i = 0; i < 10; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, h - i * 15);
+                    ctx.lineTo(w, h - i * 15 - 30);
+                    ctx.stroke();
+                }
+            } else {
+                // Tunnel
+                ctx.strokeStyle = '#1a2a3a';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.ellipse(w/2, h/2, w/3, h/3, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            
+            // Scanlines effect
+            ctx.strokeStyle = 'rgba(0, 255, 136, 0.03)';
+            for (let y = 0; y < h; y += 3) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(w, y);
+                ctx.stroke();
+            }
+        }
+
+        // Generate feature points
+        function generateFeatures() {
+            const leftFeatures = document.getElementById('leftFeatures');
+            const rightFeatures = document.getElementById('rightFeatures');
+            
+            leftFeatures.innerHTML = '';
+            rightFeatures.innerHTML = '';
+            
+            const numFeatures = 15 + Math.floor(Math.random() * 15);
+            
+            for (let i = 0; i < numFeatures; i++) {
+                const x = 10 + Math.random() * 80;
+                const y = 10 + Math.random() * 80;
+                const isMatched = Math.random() > 0.2;
+                
+                // Left camera feature
+                const leftPoint = document.createElement('div');
+                leftPoint.className = `feature-point ${isMatched ? 'matched' : ''}`;
+                leftPoint.style.left = x + '%';
+                leftPoint.style.top = y + '%';
+                leftFeatures.appendChild(leftPoint);
+                
+                // Right camera feature (with disparity)
+                if (isMatched) {
+                    const rightPoint = document.createElement('div');
+                    rightPoint.className = 'feature-point matched';
+                    rightPoint.style.left = (x + 2 + Math.random() * 5) + '%';
+                    rightPoint.style.top = (y + Math.random() * 2 - 1) + '%';
+                    rightFeatures.appendChild(rightPoint);
+                }
+            }
+            
+            return numFeatures;
+        }
+
+        // Update pose estimation
+        function updatePose() {
+            const t = frameNumber * 0.05;
+            
+            // Simulate trajectory based on environment
+            let x, y, z, roll, pitch, yaw;
+            
+            if (environment === 'urban') {
+                x = Math.sin(t * 0.3) * 30 + Math.cos(t * 0.7) * 10;
+                y = 5 + Math.sin(t * 0.2) * 3;
+                z = t * 5 + Math.sin(t * 0.5) * 5;
+                roll = Math.sin(t * 2) * 3;
+                pitch = Math.sin(t * 1.5) * 5;
+                yaw = (t * 30) % 360;
+            } else if (environment === 'indoor') {
+                x = Math.sin(t * 0.5) * 15;
+                y = 2 + Math.sin(t * 0.3) * 1;
+                z = t * 3;
+                roll = Math.sin(t * 1.5) * 2;
+                pitch = Math.sin(t) * 3;
+                yaw = (t * 20) % 360;
+            } else {
+                x = Math.sin(t * 0.2) * 5;
+                y = 3;
+                z = t * 8;
+                roll = Math.sin(t * 0.5) * 1;
+                pitch = 0;
+                yaw = 0;
+            }
+            
+            trajectory.push({ x, y, z, yaw });
+            if (trajectory.length > 500) trajectory.shift();
+            
+            // Update displays
+            document.getElementById('posX').textContent = x.toFixed(3) + ' m';
+            document.getElementById('posY').textContent = y.toFixed(3) + ' m';
+            document.getElementById('posZ').textContent = z.toFixed(3) + ' m';
+            document.getElementById('roll').textContent = roll.toFixed(2) + '°';
+            document.getElementById('pitch').textContent = pitch.toFixed(2) + '°';
+            document.getElementById('yaw').textContent = yaw.toFixed(2) + '°';
+            
+            document.getElementById('altitudeValue').textContent = y.toFixed(1) + 'm';
+            document.getElementById('velocityValue').textContent = (3 + Math.random() * 2).toFixed(1) + ' m/s';
+            document.getElementById('driftValue').textContent = (frameNumber * 0.001).toFixed(3) + 'm';
+            
+            // Calculate total distance
+            let dist = 0;
+            for (let i = 1; i < trajectory.length; i++) {
+                const dx = trajectory[i].x - trajectory[i-1].x;
+                const dy = trajectory[i].y - trajectory[i-1].y;
+                const dz = trajectory[i].z - trajectory[i-1].z;
+                dist += Math.sqrt(dx*dx + dy*dy + dz*dz);
+            }
+            document.getElementById('totalDistance').textContent = dist.toFixed(2) + 'm';
+        }
+
+        // Main animation loop
+        function animate() {
+            if (!isRunning) return;
+            
+            frameNumber++;
+            
+            // Update displays
+            document.getElementById('frameCount').textContent = frameNumber;
+            
+            const numFeatures = generateFeatures();
+            document.getElementById('featureCount').textContent = numFeatures;
+            document.getElementById('matchCount').textContent = Math.floor(numFeatures * 0.8);
+            document.getElementById('procTime').textContent = (8 + Math.random() * 4).toFixed(1);
+            document.getElementById('frameRate').textContent = (28 + Math.random() * 4).toFixed(0);
+            document.getElementById('mapPoints').textContent = Math.floor(frameNumber * 3.5);
+            document.getElementById('keyframeCount').textContent = Math.floor(frameNumber / 10);
+            
+            if (loopClosureEnabled && Math.random() < 0.01) {
+                const current = parseInt(document.getElementById('loopClosures').textContent);
+                document.getElementById('loopClosures').textContent = current + 1;
+            }
+            
+            // Update duration
+            if (startTime) {
+                const elapsed = Math.floor((Date.now() - startTime) / 1000);
+                const mins = Math.floor(elapsed / 60).toString().padStart(2, '0');
+                const secs = (elapsed % 60).toString().padStart(2, '0');
+                document.getElementById('flightDuration').textContent = mins + ':' + secs;
+            }
+            
+            updatePose();
+            drawVisualization();
+            drawCameraFeed(leftCtx, true);
+            drawCameraFeed(rightCtx, false);
+            
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Control functions
+        function startVIO() {
+            const btn = document.getElementById('startBtn');
+            
+            if (isRunning) {
+                isRunning = false;
+                cancelAnimationFrame(animationId);
+                btn.innerHTML = '▶ INITIALIZE VIO PIPELINE';
+                document.getElementById('vioStatus').textContent = 'PAUSED';
+                document.getElementById('vioStatus').style.color = 'var(--warning)';
+                return;
+            }
+            
+            // Show processing overlay
+            const overlay = document.getElementById('processingOverlay');
+            const stage = document.getElementById('processingStage');
+            overlay.classList.add('active');
+            
+            const stages = [
+                'Loading stereo calibration...',
+                'Initializing feature detector...',
+                'Calibrating IMU bias...',
+                'Building initial map...',
+                'Starting tracking...'
+            ];
+            
+            let i = 0;
+            const stageInterval = setInterval(() => {
+                if (i < stages.length) {
+                    stage.textContent = stages[i];
+                    i++;
+                } else {
+                    clearInterval(stageInterval);
+                    overlay.classList.remove('active');
+                    
+                    isRunning = true;
+                    startTime = Date.now();
+                    trajectory = [];
+                    frameNumber = 0;
+                    
+                    btn.innerHTML = '⏸ PAUSE VIO PIPELINE';
+                    document.getElementById('vioStatus').textContent = 'TRACKING';
+                    document.getElementById('vioStatus').style.color = 'var(--primary)';
+                    document.getElementById('poseAccuracy').textContent = '±0.02m';
+                    
+                    showToast('VIO Active', 'Visual-inertial odometry running');
+                    animate();
+                }
+            }, 500);
+        }
+
+        function setEnvironment(env) {
+            environment = env;
+            document.querySelectorAll('.control-btn').forEach(btn => btn.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            showToast('Environment', `Switched to ${env} mode`);
+        }
+
+        function toggleIMU() {
+            imuEnabled = !imuEnabled;
+            event.currentTarget.classList.toggle('active', imuEnabled);
+            showToast('IMU Fusion', imuEnabled ? 'Enabled' : 'Disabled');
+        }
+
+        function toggleLoopClosure() {
+            loopClosureEnabled = !loopClosureEnabled;
+            event.currentTarget.classList.toggle('active', loopClosureEnabled);
+            showToast('Loop Closure', loopClosureEnabled ? 'Enabled' : 'Disabled');
+        }
+
+        function toggleMapping() {
+            mappingEnabled = !mappingEnabled;
+            event.currentTarget.classList.toggle('active', mappingEnabled);
+            showToast('3D Mapping', mappingEnabled ? 'Enabled' : 'Disabled');
+        }
+
+        function showToast(title, message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastMessage').textContent = message;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        // Initial draw
+        drawVisualization();
+        drawCameraFeed(leftCtx, true);
+        drawCameraFeed(rightCtx, false);
+    </script>
+</body>
+</html>
